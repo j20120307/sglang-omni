@@ -44,6 +44,7 @@ from sglang_omni.proto import (
     StagePayload,
 )
 from sglang_omni.relay.base import Relay, RelayOperation
+from sglang_omni.utils.bounded_id_set import BoundedIdSet
 
 logger = logging.getLogger(__name__)
 
@@ -157,7 +158,7 @@ class CommEngine:
         self.kv_ready: dict[str, asyncio.Future[KVTransferReadyMessage]] = {}
         self.outbound_kv_requests: dict[str, str] = {}
         self.inbound_kv: dict[str, InboundKVTransfer] = {}
-        self.aborted_kv_requests: set[str] = set()
+        self.aborted_kv_requests = BoundedIdSet()
         self.rank_recv_socket: PullSocket | None = None
         self.rank_send_sockets: dict[str, PushSocket] = {}
         self.rank_control_task: asyncio.Task[None] | None = None
@@ -838,12 +839,6 @@ class CommEngine:
 
     def cleanup(self, request_id: str) -> None:
         self.aborted_kv_requests.add(request_id)
-        if len(self.aborted_kv_requests) > 10000:
-            excess = len(self.aborted_kv_requests) - 5000
-            for stale_request_id in list(self.aborted_kv_requests)[:excess]:
-                self.aborted_kv_requests.discard(stale_request_id)
-        else:
-            pass
         error = RuntimeError(f"KV transfer request {request_id!r} was cleaned up")
         for transfer_id, state in list(self.inbound_kv.items()):
             if state.request.request_id != request_id:

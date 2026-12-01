@@ -80,6 +80,7 @@ from sglang_omni.scheduling.message import (
     StageScheduler,
 )
 from sglang_omni.serve.stage_routes import StageHttpServer, StageRoutesError
+from sglang_omni.utils.bounded_id_set import BoundedIdSet
 from sglang_omni.utils.process import name_native_thread
 
 if TYPE_CHECKING:
@@ -263,7 +264,7 @@ class Stage:
                 pass
 
         self.running = False
-        self.aborted: set[str] = set()
+        self.aborted = BoundedIdSet()
         self.active_requests: set[str] = set()
         self.stream_queue: StreamQueue | None = None
         self.stream_chunk_counters: dict[tuple[str, str], int] = {}
@@ -2719,18 +2720,7 @@ class Stage:
                 pass
 
     def record_aborted_request_id(self, request_id: str) -> None:
-        self.record_bounded_request_id(self.aborted, request_id)
-
-    @staticmethod
-    def record_bounded_request_id(ids: set[str], request_id: str) -> None:
-        ids.add(request_id)
-        if len(ids) > 10000:
-            excess = len(ids) - 5000
-            it = iter(ids)
-            to_remove = [next(it) for _ in range(excess)]
-            ids -= set(to_remove)
-        else:
-            pass
+        self.aborted.add(request_id)
 
     def on_abort(self, request_id: str) -> None:
         self.record_aborted_request_id(request_id)

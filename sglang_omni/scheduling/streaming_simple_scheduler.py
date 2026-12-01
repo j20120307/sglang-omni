@@ -24,6 +24,7 @@ from typing import Callable
 from sglang_omni.pipeline.stage.stream_queue import StreamItem
 from sglang_omni.proto.request import StagePayload
 from sglang_omni.scheduling.message import IncomingMessage, OutgoingMessage
+from sglang_omni.utils.bounded_id_set import BoundedIdSet
 
 logger = logging.getLogger(__name__)
 
@@ -86,8 +87,14 @@ class StreamingSimpleScheduler:
         self.pending_messages: collections.deque[IncomingMessage] = collections.deque()
         self.pending_done: set[str] = set()
         self.stream_payloads: dict[str, StagePayload] = {}
-        self.aborted_request_ids: set[str] = set()
-        self.completed_non_streaming_request_ids: set[str] = set()
+        self.aborted_request_ids = BoundedIdSet(
+            limit=ABORTED_REQUEST_ID_LIMIT,
+            retained=ABORTED_REQUEST_ID_RETAINED,
+        )
+        self.completed_non_streaming_request_ids = BoundedIdSet(
+            limit=COMPLETED_NON_STREAMING_REQUEST_ID_LIMIT,
+            retained=COMPLETED_NON_STREAMING_REQUEST_ID_RETAINED,
+        )
         self.state_lock = threading.RLock()
         self.abort_lock = threading.Lock()
 
@@ -243,13 +250,6 @@ class StreamingSimpleScheduler:
     def record_aborted_request_id(self, request_id: str) -> None:
         with self.abort_lock:
             self.aborted_request_ids.add(request_id)
-            if len(self.aborted_request_ids) <= ABORTED_REQUEST_ID_LIMIT:
-                return
-            else:
-                pass
-            excess = len(self.aborted_request_ids) - ABORTED_REQUEST_ID_RETAINED
-            for stale_request_id in list(self.aborted_request_ids)[:excess]:
-                self.aborted_request_ids.discard(stale_request_id)
 
     def is_aborted(self, request_id: str) -> bool:
         with self.abort_lock:
@@ -271,21 +271,6 @@ class StreamingSimpleScheduler:
     def record_completed_non_streaming_request_id(self, request_id: str) -> None:
         with self.state_lock:
             self.completed_non_streaming_request_ids.add(request_id)
-            if (
-                len(self.completed_non_streaming_request_ids)
-                <= COMPLETED_NON_STREAMING_REQUEST_ID_LIMIT
-            ):
-                return
-            else:
-                pass
-            excess = (
-                len(self.completed_non_streaming_request_ids)
-                - COMPLETED_NON_STREAMING_REQUEST_ID_RETAINED
-            )
-            for stale_request_id in list(self.completed_non_streaming_request_ids)[
-                :excess
-            ]:
-                self.completed_non_streaming_request_ids.discard(stale_request_id)
 
     def cleanup_aborted_request(self, request_id: str) -> None:
         if self.abort_callback is None:

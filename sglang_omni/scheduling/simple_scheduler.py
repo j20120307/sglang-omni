@@ -24,6 +24,7 @@ from typing import Awaitable, Callable, Generic, Protocol
 from sglang_omni.proto.request import StagePayload
 from sglang_omni.scheduling.message import IncomingMessage, OutgoingMessage
 from sglang_omni.scheduling.threaded_simple_scheduler import ComputeInput, ComputeResult
+from sglang_omni.utils.bounded_id_set import BoundedIdSet
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +95,7 @@ class SimpleScheduler(Generic[ComputeInput, ComputeResult]):
         self.shutdown_callback = shutdown_callback
         self.request_arrival_hook = request_arrival_hook
         self.shutdown_lock = threading.Lock()
-        self.aborted: set[str] = set()
+        self.aborted = BoundedIdSet()
         self.abort_lock = threading.Lock()
         self.running = False
         self.pending_messages: collections.deque[IncomingMessage] = collections.deque()
@@ -420,10 +421,4 @@ class SimpleScheduler(Generic[ComputeInput, ComputeResult]):
     def abort(self, request_id: str) -> None:
         with self.abort_lock:
             self.aborted.add(request_id)
-            if len(self.aborted) > 10000:
-                excess = len(self.aborted) - 5000
-                for stale_request_id in list(self.aborted)[:excess]:
-                    self.aborted.discard(stale_request_id)
-            else:
-                pass
         self.cleanup_aborted_request(request_id)

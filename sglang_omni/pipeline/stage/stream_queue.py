@@ -6,6 +6,8 @@ import asyncio
 import logging
 from dataclasses import dataclass
 
+from sglang_omni.utils.bounded_id_set import BoundedIdSet
+
 logger = logging.getLogger(__name__)
 
 
@@ -44,7 +46,7 @@ class StreamQueue:
 
     def __init__(self) -> None:
         self.queues: dict[str, asyncio.Queue[StreamItem | StreamSignal]] = {}
-        self.closed: set[str] = set()  # track closed request IDs for abort race
+        self.closed = BoundedIdSet()  # track closed request IDs for abort race
 
     def open(self, request_id: str) -> None:
         self.closed.discard(request_id)
@@ -134,15 +136,6 @@ class StreamQueue:
     def close(self, request_id: str) -> None:
         q = self.queues.pop(request_id, None)
         self.closed.add(request_id)
-        # Cap _closed size to prevent unbounded growth
-        if len(self.closed) > 10000:
-            # Remove oldest entries (set is unordered, but bulk discard is fine)
-            excess = len(self.closed) - 5000
-            it = iter(self.closed)
-            to_remove = [next(it) for _ in range(excess)]
-            self.closed -= set(to_remove)
-        else:
-            pass
         if q is not None:
             # Wake any blocked get() calls with a proper sentinel
             q.put_nowait(StreamSignal(is_done=True))
